@@ -1,0 +1,16 @@
+{
+  "nom": "Beauty Pharma Nutri Expo 2027",
+  "source": "Relevé au pixel sur COUV VF et sur le verrouillage de la couverture LinkedIn, 30 novembre 2026",
+  "couleurs": {
+    "nuit":      { "hex": "#010C06", "rgb": [1, 12, 6],     "origine": "mesuré", "usage": "fond des sections sombres, pied de page" },
+    "foret":     { "hex": "#0C4D25", "rgb": [12, 77, 37],   "origine": "mesuré", "usage": "aplats verts, cartes" },
+    "emeraude":  { "hex": "#006C48", "rgb": [0, 108, 72],   "origine": "mesuré", "usage": "accent vert, carte exposant" },
+    "sousBois":  { "hex": "#2F3835", "rgb": [47, 56, 53],   "origine": "mesuré", "usage": "vert-gris, voiles photo" },
+    "reflet":    { "hex": "#7CC4BA", "rgb": [124, 196, 186],"origine": "mesuré", "usage": "reflet clair, détails" },
+    "or":        { "hex": "#BA9D63", "rgb": [186, 157, 99], "origine": "mesuré", "usage": "verrouillage, intertitres, boutons" },
+    "orClair":   { "hex": "#D4BC8A", "rgb": [212, 188, 138],"origine": "dérivé", "usage": "or sur fond vert profond" },
+    "orSombre":  { "hex": "#7E6527", "rgb": [126, 101, 39], "origine": "dérivé", "usage": "or lisible sur fond clair" },
+    "ivoire":    { "hex": "#F3EFE4", "rgb": [243, 239, 228],"origine": "dérivé", "usage": "fond clair principal" },
+    "papier":    { "hex": "#FAF8F2", "rgb": [250, 248, 242],"origine": "dérivé", "usage": "fond clair secondaire" }
+  }
+}

@@ -1,0 +1,32 @@
+/* ===================================================================
+   BEAUTY PHARMA NUTRI EXPO 2027
+   Palette officielle.
+   Les valeurs marquées « mesuré » ont été relevées au pixel sur les
+   fichiers du graphiste : la couverture COUV VF et le verrouillage de
+   la couverture LinkedIn. Les autres sont dérivées et doivent être
+   validées par le graphiste avant mise en ligne.
+   =================================================================== */
+:root{
+  --bpne-nuit:      #010C06; /* mesuré : fond du verrouillage officiel        */
+  --bpne-foret:     #0C4D25; /* mesuré : vert profond du verrouillage         */
+  --bpne-emeraude:  #006C48; /* mesuré : vert le plus saturé de la couverture */
+  --bpne-sous-bois: #2F3835; /* mesuré : vert-gris dominant de la couverture  */
+  --bpne-reflet:    #7CC4BA; /* mesuré : reflet clair de la verrerie          */
+  --bpne-or:        #BA9D63; /* mesuré : or de PHARMA, 2027 et la signature   */
+  --bpne-or-clair:  #D4BC8A; /* dérivé de l'or officiel                       */
+  --bpne-ivoire:    #F3EFE4; /* dérivé, absent des fichiers du graphiste      */
+  --bpne-papier:    #FAF8F2; /* dérivé, absent des fichiers du graphiste      */
+  --bpne-blanc:     #FFFFFF;
+}
+
+/* Règle d'emploi de l'or
+   Sur la couverture officielle, 7 pixels sur 179 000 sont dorés.
+   L'or est une couleur d'accent : verrouillage, intertitres, boutons
+   principaux et filets. Jamais un fond, jamais un aplat large.
+
+   Contrastes
+   or sur nuit      7,3:1   conforme AA et AAA
+   or sur forêt     3,9:1   réservé aux textes de 19 px ou plus, ou en gras
+   or sur ivoire    2,1:1   insuffisant : utiliser #7E6527 sur fond clair
+   blanc sur nuit  18,9:1
+*/

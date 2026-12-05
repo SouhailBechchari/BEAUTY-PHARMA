@@ -1,0 +1,16 @@
+/* Polices officielles Beauty Pharma Nutri Expo 2027
+   Figtree est la police relevée dans le dossier InDesign du graphiste
+   (DP BEAUTY PHARMA_171126). Licence SIL Open Font, libre d'usage web.
+   EB Garamond italique est un SUBSTITUT provisoire à la serif italique
+   de la signature, non identifiée dans les fichiers. À confirmer. */
+
+@font-face{font-family:"Figtree";font-style:normal;font-weight:300;font-display:swap;src:url("figtree-latin-300-normal.woff2") format("woff2")}
+@font-face{font-family:"Figtree";font-style:normal;font-weight:400;font-display:swap;src:url("figtree-latin-400-normal.woff2") format("woff2")}
+@font-face{font-family:"Figtree";font-style:normal;font-weight:500;font-display:swap;src:url("figtree-latin-500-normal.woff2") format("woff2")}
+@font-face{font-family:"Figtree";font-style:normal;font-weight:600;font-display:swap;src:url("figtree-latin-600-normal.woff2") format("woff2")}
+@font-face{font-family:"Figtree";font-style:normal;font-weight:700;font-display:swap;src:url("figtree-latin-700-normal.woff2") format("woff2")}
+@font-face{font-family:"Figtree";font-style:normal;font-weight:900;font-display:swap;src:url("figtree-latin-900-normal.woff2") format("woff2")}
+@font-face{font-family:"Figtree";font-style:italic;font-weight:400;font-display:swap;src:url("figtree-latin-400-italic.woff2") format("woff2")}
+
+@font-face{font-family:"EB Garamond";font-style:italic;font-weight:400;font-display:swap;src:url("eb-garamond-latin-400-italic.woff2") format("woff2")}
+@font-face{font-family:"EB Garamond";font-style:italic;font-weight:500;font-display:swap;src:url("eb-garamond-latin-500-italic.woff2") format("woff2")}
