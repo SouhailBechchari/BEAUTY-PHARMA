@@ -1,34 +1,42 @@
 /**
  * BPNE 2027 — réception des demandes du site
  *
- * Ce script est prévu pour être collé dans un Google Apps Script lié à une
- * Google Sheet, puis déployé en Web App.
+ * Ce script est prévu pour être collé dans un projet Google Apps Script, puis
+ * déployé en Web App. Il écrit dans trois classeurs Google Sheets distincts et
+ * envoie chaque notification à l'adresse configurée pour le formulaire.
  *
  * À personnaliser avant le premier test :
- *   1. SPREADSHEET_ID : l'identifiant de la Google Sheet.
- *   2. NOTIFY_EMAIL : l'adresse qui reçoit la notification.
- *   3. SHARED_TOKEN : un jeton aléatoire, identique à VITE_LEADS_TOKEN
+ *   1. FORM_CONFIGS : les trois spreadsheetId et les trois notifyEmail.
+ *   2. SHARED_TOKEN : un jeton aléatoire, identique à VITE_LEADS_TOKEN
  *      dans le fichier .env.local du site.
  *
  * Voir INTEGRATIONS.md pour la procédure complète.
  */
 
 const CONFIG = {
-  NOTIFY_EMAIL: "souhailbechchari@gmail.com",
-  SPREADSHEET_ID: "COLLEZ_ICI_L_ID_DE_LA_FEUILLE",
   SHARED_TOKEN: "bpne-2027-leads",
   SITE_NAME: "BPNE 2027",
   TIMEZONE: "Africa/Casablanca",
 }
 
 /**
- * Un onglet par formulaire. Les colonnes sont adaptées aux champs de chaque
- * parcours. Les trois onglets sont créés automatiquement au premier envoi ou
- * en lançant setupSheets()/testConfiguration() depuis l'éditeur.
+ * Un classeur Google Sheets par formulaire, avec son propre email de
+ * notification.
+ *
+ * À personnaliser avant le premier test :
+ *   - visiteur.spreadsheetId / visiteur.notifyEmail
+ *   - exposant.spreadsheetId / exposant.notifyEmail
+ *   - partenaire.spreadsheetId / partenaire.notifyEmail
+ *
+ * Les identifiants se trouvent dans l'URL de chaque classeur :
+ * https://docs.google.com/spreadsheets/d/ID_DU_CLASSEUR/edit
  */
-const SHEET_CONFIGS = {
+const FORM_CONFIGS = {
   visiteur: {
-    name: "Visiteurs",
+    label: "Visiteur",
+    spreadsheetId: "COLLEZ_ICI_ID_CLASSEUR_VISITEURS",
+    notifyEmail: "COLLEZ_ICI_EMAIL_VISITEURS",
+    sheetName: "Visiteurs",
     headers: [
       "Date",
       "Référence",
@@ -54,7 +62,10 @@ const SHEET_CONFIGS = {
     ],
   },
   exposant: {
-    name: "Exposants",
+    label: "Exposant",
+    spreadsheetId: "COLLEZ_ICI_ID_CLASSEUR_EXPOSANTS",
+    notifyEmail: "COLLEZ_ICI_EMAIL_EXPOSANTS",
+    sheetName: "Exposants",
     headers: [
       "Date",
       "Référence",
@@ -82,7 +93,10 @@ const SHEET_CONFIGS = {
     ],
   },
   partenaire: {
-    name: "Partenaires",
+    label: "Partenaire fondateur",
+    spreadsheetId: "COLLEZ_ICI_ID_CLASSEUR_PARTENAIRES",
+    notifyEmail: "COLLEZ_ICI_EMAIL_PARTENAIRES",
+    sheetName: "Partenaires",
     headers: [
       "Date",
       "Référence",
@@ -115,20 +129,27 @@ const SHEET_CONFIGS = {
  * Permet de vérifier rapidement dans un navigateur que le Web App répond.
  */
 function doGet() {
-  const configured =
-    Boolean(CONFIG.SPREADSHEET_ID) &&
-    CONFIG.SPREADSHEET_ID.indexOf("COLLEZ_ICI") !== 0
+  const forms = Object.keys(FORM_CONFIGS).map((type) => {
+    const form = FORM_CONFIGS[type]
+    return {
+      type,
+      label: form.label,
+      spreadsheetConfigured: isConfigured(form.spreadsheetId),
+      emailConfigured: isEmail(form.notifyEmail),
+    }
+  })
+  const configured = forms.every(
+    (form) => form.spreadsheetConfigured && form.emailConfigured,
+  )
 
   return jsonResponse({
     ok: true,
     service: `${CONFIG.SITE_NAME} — demandes`,
     configured,
-    sheets: Object.keys(SHEET_CONFIGS).map(
-      (type) => SHEET_CONFIGS[type].name,
-    ),
+    forms,
     message: configured
       ? "Service actif."
-      : "Service actif, mais SPREADSHEET_ID n’est pas encore configuré.",
+      : "Service actif, mais un ou plusieurs classeurs ou emails ne sont pas configurés.",
   })
 }
 
@@ -169,12 +190,20 @@ function doPost(e) {
       return jsonResponse({ ok: false, error: "Demande incomplète." })
     }
 
-    if (!Object.prototype.hasOwnProperty.call(SHEET_CONFIGS, type)) {
+    if (!Object.prototype.hasOwnProperty.call(FORM_CONFIGS, type)) {
       return jsonResponse({ ok: false, error: "Type de demande inconnu." })
     }
-    const sheetConfig = SHEET_CONFIGS[type]
 
-    const typeLabel = String(payload.typeLabel || type).trim()
+    const form = FORM_CONFIGS[type]
+    if (!isConfigured(form.spreadsheetId) || !isEmail(form.notifyEmail)) {
+      console.error(`Configuration incomplète pour le formulaire : ${type}`)
+      return jsonResponse({
+        ok: false,
+        error: "Ce formulaire n’est pas encore configuré.",
+      })
+    }
+
+    const typeLabel = form.label
     const email = getField(fields, "email")
     const phone = getField(fields, "tel")
     const name =
@@ -205,7 +234,7 @@ function doPost(e) {
       )
       .join("\n")
 
-    const row = sheetConfig.row(
+    const row = form.row(
       {
         dateLabel,
         reference,
@@ -225,7 +254,7 @@ function doPost(e) {
     let emailSent = false
     try {
       const mailOptions = {
-        to: CONFIG.NOTIFY_EMAIL,
+        to: form.notifyEmail,
         subject: `[${CONFIG.SITE_NAME}] ${typeLabel} — ${name}`,
         htmlBody: buildEmailHtml({
           typeLabel,
@@ -283,73 +312,108 @@ function doPost(e) {
 
 /**
  * À lancer une fois depuis l'éditeur Apps Script pour créer/vérifier les trois
- * onglets et l'envoi d'email. Google demandera l'autorisation au premier lancement.
+ * classeurs et envoyer un email de test à chaque adresse. Google demandera
+ * l'autorisation au premier lancement.
  */
 function testConfiguration() {
-  const sheetNames = setupSheets()
-  const spreadsheetName = SpreadsheetApp.openById(
-    CONFIG.SPREADSHEET_ID,
-  ).getName()
+  const sheets = setupSheets()
 
-  Logger.log(`Classeur connecté : ${spreadsheetName}`)
-  Logger.log(`Onglets : ${sheetNames.join(", ")}`)
+  sheets.forEach((entry) => {
+    MailApp.sendEmail({
+      to: entry.notifyEmail,
+      subject: `[${CONFIG.SITE_NAME}] Test — ${entry.label}`,
+      body: [
+        "La configuration Google Sheets + email fonctionne.",
+        "",
+        `Formulaire : ${entry.label}`,
+        `Classeur : ${entry.spreadsheet}`,
+        `Onglet : ${entry.sheet}`,
+        `Référence de test : ${createReference(entry.type)}`,
+      ].join("\n"),
+    })
 
-  MailApp.sendEmail({
-    to: CONFIG.NOTIFY_EMAIL,
-    subject: `[${CONFIG.SITE_NAME}] Test de configuration`,
-    body: [
-      "La configuration Google Sheets + email fonctionne.",
-      "",
-      `Classeur : ${spreadsheetName}`,
-      `Onglets : ${sheetNames.join(", ")}`,
-      `Référence de test : ${createReference("visiteur")}`,
-    ].join("\n"),
+    Logger.log(
+      `${entry.label} → ${entry.notifyEmail} (${entry.spreadsheet} / ${entry.sheet})`,
+    )
   })
 
-  Logger.log(`Email de test envoyé à ${CONFIG.NOTIFY_EMAIL}`)
+  Logger.log(
+    "Test de configuration terminé : un email a été envoyé pour chaque formulaire.",
+  )
 }
 
 function setupSheets() {
-  return Object.keys(SHEET_CONFIGS).map((type) => getSheet(type).getName())
+  const types = Object.keys(FORM_CONFIGS)
+  types.forEach((type) => assertFormConfig(type))
+
+  return types.map((type) => {
+    const form = FORM_CONFIGS[type]
+    const sheet = getSheet(type)
+    return {
+      type,
+      label: form.label,
+      notifyEmail: form.notifyEmail,
+      spreadsheet: sheet.getParent().getName(),
+      sheet: sheet.getName(),
+    }
+  })
 }
 
 function getSheet(type) {
-  const config = SHEET_CONFIGS[type]
+  const form = FORM_CONFIGS[type]
 
-  if (!config) {
+  if (!form) {
     throw new Error(`Type de demande inconnu : ${type}.`)
   }
 
-  if (
-    !CONFIG.SPREADSHEET_ID ||
-    CONFIG.SPREADSHEET_ID.indexOf("COLLEZ_ICI") === 0
-  ) {
-    throw new Error(
-      "SPREADSHEET_ID non configuré : remplacez COLLEZ_ICI_L_ID_DE_LA_FEUILLE par l'identifiant de votre Google Sheet.",
-    )
-  }
+  assertSpreadsheetConfig(type)
 
-  const spreadsheet = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID)
-  let sheet = spreadsheet.getSheetByName(config.name)
+  const spreadsheet = SpreadsheetApp.openById(form.spreadsheetId)
+  let sheet = spreadsheet.getSheetByName(form.sheetName)
 
   if (!sheet) {
-    sheet = spreadsheet.insertSheet(config.name)
+    sheet = spreadsheet.insertSheet(form.sheetName)
   }
 
   if (sheet.getLastRow() === 0) {
-    sheet.appendRow(config.headers)
+    sheet.appendRow(form.headers)
 
-    const headerRange = sheet.getRange(1, 1, 1, config.headers.length)
+    const headerRange = sheet.getRange(1, 1, 1, form.headers.length)
     headerRange.setFontWeight("bold")
     headerRange.setBackground("#0C4D25")
     headerRange.setFontColor("#FFFFFF")
     sheet.setFrozenRows(1)
-    config.widths.forEach((width, index) => {
+    form.widths.forEach((width, index) => {
       sheet.setColumnWidth(index + 1, width)
     })
   }
 
   return sheet
+}
+
+function assertFormConfig(type) {
+  assertSpreadsheetConfig(type)
+  const form = FORM_CONFIGS[type]
+
+  if (!isEmail(form.notifyEmail)) {
+    throw new Error(
+      `NOTIFY_EMAIL manquant ou invalide pour ${form.label} : remplacez COLLEZ_ICI_EMAIL_... par une adresse email réelle.`,
+    )
+  }
+}
+
+function assertSpreadsheetConfig(type) {
+  const form = FORM_CONFIGS[type]
+
+  if (!form) {
+    throw new Error(`Type de demande inconnu : ${type}.`)
+  }
+
+  if (!isConfigured(form.spreadsheetId)) {
+    throw new Error(
+      `SPREADSHEET_ID manquant pour ${form.label} : remplacez COLLEZ_ICI_ID_CLASSEUR_... par l'identifiant du classeur.`,
+    )
+  }
 }
 
 function createReference(type) {
@@ -374,6 +438,10 @@ function getField(fields, key) {
   }
 
   return ""
+}
+
+function isConfigured(value) {
+  return Boolean(value) && String(value).indexOf("COLLEZ_ICI") !== 0
 }
 
 function isEmail(value) {

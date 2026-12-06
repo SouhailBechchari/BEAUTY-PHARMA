@@ -115,8 +115,8 @@ affichage sur une connexion mobile marocaine.
 
 ## Formulaire et intégrations
 
-Le formulaire enregistre les demandes dans trois onglets Google Sheets (**Visiteurs**,
-**Exposants**, **Partenaires**), envoie une notification email à l’organisation, puis ouvre
-WhatsApp avec un message prérempli. La procédure de configuration du Google Apps Script et des
-variables d’environnement est décrite dans `INTEGRATIONS.md`.
+Le formulaire enregistre chaque demande dans un classeur Google Sheets distinct (**Visiteurs**,
+**Exposants**, **Partenaires**) et envoie la notification à l’adresse email dédiée à ce
+formulaire, puis ouvre WhatsApp avec un message prérempli. La procédure de configuration du
+Google Apps Script et des variables d’environnement est décrite dans `INTEGRATIONS.md`.
 
