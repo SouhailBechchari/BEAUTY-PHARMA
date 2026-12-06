@@ -2,7 +2,8 @@
 
 Le formulaire d’inscription envoie chaque demande vers trois canaux :
 
-1. **Google Sheets** : une ligne est ajoutée dans une feuille de suivi.
+1. **Google Sheets** : une ligne est ajoutée dans l’onglet correspondant au
+   parcours : **Visiteurs**, **Exposants** ou **Partenaires**.
 2. **Notification email** : un email récapitulatif est envoyé à l’organisation.
 3. **WhatsApp** : après l’enregistrement, le site ouvre une conversation avec le
    numéro WhatsApp de l’organisation et un message prérempli.
@@ -17,7 +18,7 @@ Le formulaire d’inscription envoie chaque demande vers trois canaux :
 ```text
 Navigateur
   └─ POST vers Google Apps Script (Web App)
-       ├─ ajout d’une ligne dans Google Sheets
+       ├─ ajout d’une ligne dans l’onglet Visiteurs, Exposants ou Partenaires
        └─ envoi d’un email de notification
 
 Navigateur
@@ -43,8 +44,22 @@ https://docs.google.com/spreadsheets/d/ID_DE_LA_FEUILLE/edit
 
 L’identifiant est la partie entre `/d/` et `/edit`.
 
-La feuille et les en-têtes seront créés automatiquement au premier envoi.
-Le script utilise par défaut l’onglet **Demandes**.
+Les trois onglets sont des feuilles du même classeur. Le script les crée
+automatiquement au premier envoi, ou immédiatement si vous lancez
+`setupSheets()` / `testConfiguration()` (étape 4). Chaque onglet possède ses
+propres colonnes, adaptées au formulaire :
+
+| Onglet | Champs principaux |
+|---|---|
+| **Visiteurs** | Nom et prénom, profession, établissement, email, téléphone |
+| **Exposants** | Entreprise, secteur, contact, email, type d’espace, message |
+| **Partenaires** | Entreprise, responsable, fonction, email, téléphone, message |
+
+Chaque ligne contient aussi la date, la référence, le consentement et la source
+de la demande.
+
+> Si un ancien onglet **Demandes** existe, il n’est plus alimenté. Vérifiez son
+> contenu avant de le supprimer.
 
 ## 2. Coller le script Apps Script
 
@@ -61,7 +76,6 @@ En haut du fichier, modifiez le bloc `CONFIG` :
 const CONFIG = {
   NOTIFY_EMAIL: "souhailbechchari@gmail.com",
   SPREADSHEET_ID: "COLLEZ_ICI_L_ID_DE_LA_FEUILLE",
-  SHEET_NAME: "Demandes",
   SHARED_TOKEN: "bpne-2027-leads",
   SITE_NAME: "BPNE 2027",
   TIMEZONE: "Africa/Casablanca",
@@ -74,12 +88,17 @@ const CONFIG = {
 - `SHARED_TOKEN` : jeton anti-spam. Changez-le si vous le souhaitez, puis
   reportez exactement la même valeur dans `VITE_LEADS_TOKEN` côté site.
 
+Les noms d’onglets et leurs colonnes sont définis dans `SHEET_CONFIGS`, juste
+après `CONFIG`. Vous pouvez personnaliser les noms, mais conservez trois entrées
+distinctes (`visiteur`, `exposant`, `partenaire`) et des noms d’onglet uniques.
+
 ## 4. Tester la configuration
 
 1. Dans l’éditeur Apps Script, choisissez la fonction `testConfiguration`.
 2. Cliquez sur **Exécuter**.
 3. Autorisez le script à accéder à Google Sheets et à Gmail si Google le demande.
-4. Vérifiez que l’onglet **Demandes** a bien été créé avec ses en-têtes.
+4. Vérifiez que les trois onglets **Visiteurs**, **Exposants** et
+   **Partenaires** ont bien été créés avec leurs en-têtes.
 5. Vérifiez que l’email de test arrive dans la boîte `NOTIFY_EMAIL`.
 
 En cas d’erreur, ouvrez **Exécutions** dans la barre latérale d’Apps Script pour
@@ -136,11 +155,13 @@ npm run build
 
 ## 7. Tester de bout en bout
 
-1. Ouvrez le site et soumettez une demande depuis chaque onglet.
+1. Ouvrez le site et soumettez une demande depuis chaque parcours
+   (**Visiteur**, **Exposant**, **Partenaire fondateur**).
 2. Vérifiez l’apparition de la référence (`BPNE-VIS-…`, `BPNE-EXP-…`,
    `BPNE-PAR-…`).
 3. Vérifiez que l’onglet WhatsApp s’ouvre avec le message prérempli.
-4. Vérifiez la nouvelle ligne dans la Google Sheet.
+4. Vérifiez la nouvelle ligne dans l’onglet correspondant : **Visiteurs**,
+   **Exposants** ou **Partenaires**.
 5. Vérifiez l’email de notification.
 6. Testez avec un bloqueur de pop-ups : le bouton **Continuer sur WhatsApp**
    doit rester disponible sur l’écran de succès.
@@ -151,11 +172,12 @@ npm run build
 |---|---|---|
 | « L’envoi automatique n’est pas encore activé » | `VITE_LEADS_ENDPOINT` absent | Renseignez `.env.local` et redémarrez le serveur. |
 | « Jeton invalide » | `VITE_LEADS_TOKEN` différent de `SHARED_TOKEN` | Alignez les deux valeurs. |
-| « Erreur serveur » | Feuille ou script mal configuré | Vérifiez `SPREADSHEET_ID`, les autorisations et les journaux d’exécution. |
+| « Erreur serveur » | Classeur, onglet ou script mal configuré | Vérifiez `SPREADSHEET_ID`, les autorisations et les journaux d’exécution. |
 | Erreur CORS dans la console | Le POST est envoyé en `application/json` | Gardez `text/plain;charset=utf-8` dans `src/lib/leads.ts`. |
 | L’email n’arrive pas | Spam, quota Gmail ou erreur `MailApp` | Vérifiez les spams et les journaux Apps Script. |
 | WhatsApp ne s’ouvre pas | Bloqueur de pop-ups | Utilisez le bouton sur l’écran de succès. |
-| Sheet non mise à jour | Déploiement non autorisé en « Tout le monde » | Redéployez avec « Qui a accès : Tout le monde ». |
+| Les onglets Visiteurs / Exposants / Partenaires sont absents | `testConfiguration` n’a pas encore été lancé | Lancez `testConfiguration` ou soumettez une première demande. |
+| Ligne absente ou onglet non mis à jour | Déploiement non autorisé en « Tout le monde » ou mauvais classeur | Redéployez avec « Qui a accès : Tout le monde » et vérifiez `SPREADSHEET_ID`. |
 
 ## Sécurité et limites
 

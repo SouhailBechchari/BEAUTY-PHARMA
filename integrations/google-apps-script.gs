@@ -16,29 +16,100 @@
 const CONFIG = {
   NOTIFY_EMAIL: "souhailbechchari@gmail.com",
   SPREADSHEET_ID: "COLLEZ_ICI_L_ID_DE_LA_FEUILLE",
-  SHEET_NAME: "Demandes",
   SHARED_TOKEN: "bpne-2027-leads",
   SITE_NAME: "BPNE 2027",
   TIMEZONE: "Africa/Casablanca",
 }
 
-const HEADERS = [
-  "Date",
-  "Référence",
-  "Type",
-  "Nom / contact",
-  "Profession",
-  "Établissement / entreprise",
-  "Secteur",
-  "Fonction",
-  "Email",
-  "Téléphone",
-  "Type d’espace",
-  "Message",
-  "Consentement",
-  "Source",
-  "Détails",
-]
+/**
+ * Un onglet par formulaire. Les colonnes sont adaptées aux champs de chaque
+ * parcours. Les trois onglets sont créés automatiquement au premier envoi ou
+ * en lançant setupSheets()/testConfiguration() depuis l'éditeur.
+ */
+const SHEET_CONFIGS = {
+  visiteur: {
+    name: "Visiteurs",
+    headers: [
+      "Date",
+      "Référence",
+      "Nom et prénom",
+      "Profession",
+      "Établissement ou entreprise",
+      "Email professionnel",
+      "Téléphone",
+      "Consentement",
+      "Source",
+    ],
+    widths: [140, 165, 190, 190, 220, 220, 150, 120, 300],
+    row: (base, read) => [
+      base.dateLabel,
+      base.reference,
+      read("nom"),
+      read("profession"),
+      read("etablissement"),
+      read("email"),
+      read("tel"),
+      base.consent,
+      base.source,
+    ],
+  },
+  exposant: {
+    name: "Exposants",
+    headers: [
+      "Date",
+      "Référence",
+      "Entreprise",
+      "Secteur d’activité",
+      "Contact, nom et fonction",
+      "Email professionnel",
+      "Type d’espace souhaité",
+      "Message",
+      "Consentement",
+      "Source",
+    ],
+    widths: [140, 165, 220, 220, 220, 220, 190, 300, 120, 300],
+    row: (base, read) => [
+      base.dateLabel,
+      base.reference,
+      read("entreprise"),
+      read("secteur"),
+      read("contact"),
+      read("email"),
+      read("stand"),
+      read("message"),
+      base.consent,
+      base.source,
+    ],
+  },
+  partenaire: {
+    name: "Partenaires",
+    headers: [
+      "Date",
+      "Référence",
+      "Entreprise",
+      "Nom du responsable",
+      "Fonction",
+      "Email",
+      "Téléphone",
+      "Message",
+      "Consentement",
+      "Source",
+    ],
+    widths: [140, 165, 220, 190, 190, 220, 150, 300, 120, 300],
+    row: (base, read) => [
+      base.dateLabel,
+      base.reference,
+      read("entreprise"),
+      read("responsable"),
+      read("fonction"),
+      read("email"),
+      read("tel"),
+      read("message"),
+      base.consent,
+      base.source,
+    ],
+  },
+}
 
 /**
  * Permet de vérifier rapidement dans un navigateur que le Web App répond.
@@ -52,6 +123,9 @@ function doGet() {
     ok: true,
     service: `${CONFIG.SITE_NAME} — demandes`,
     configured,
+    sheets: Object.keys(SHEET_CONFIGS).map(
+      (type) => SHEET_CONFIGS[type].name,
+    ),
     message: configured
       ? "Service actif."
       : "Service actif, mais SPREADSHEET_ID n’est pas encore configuré.",
@@ -95,6 +169,11 @@ function doPost(e) {
       return jsonResponse({ ok: false, error: "Demande incomplète." })
     }
 
+    if (!Object.prototype.hasOwnProperty.call(SHEET_CONFIGS, type)) {
+      return jsonResponse({ ok: false, error: "Type de demande inconnu." })
+    }
+    const sheetConfig = SHEET_CONFIGS[type]
+
     const typeLabel = String(payload.typeLabel || type).trim()
     const email = getField(fields, "email")
     const phone = getField(fields, "tel")
@@ -126,27 +205,19 @@ function doPost(e) {
       )
       .join("\n")
 
-    const row = [
-      dateLabel,
-      reference,
-      typeLabel,
-      name,
-      getField(fields, "profession"),
-      getField(fields, "etablissement") || getField(fields, "entreprise"),
-      getField(fields, "secteur"),
-      getField(fields, "fonction"),
-      email,
-      phone,
-      getField(fields, "stand"),
-      getField(fields, "message"),
-      payload.consent === true ? "Oui" : "Non",
-      String(payload.source || ""),
-      details,
-    ]
+    const row = sheetConfig.row(
+      {
+        dateLabel,
+        reference,
+        consent: payload.consent === true ? "Oui" : "Non",
+        source: String(payload.source || ""),
+      },
+      (key) => getField(fields, key),
+    )
 
     lock.waitLock(15000)
     locked = true
-    const sheet = getSheet()
+    const sheet = getSheet(type)
     sheet.appendRow(row)
     lock.releaseLock()
     locked = false
@@ -211,14 +282,17 @@ function doPost(e) {
 }
 
 /**
- * À lancer une fois depuis l'éditeur Apps Script pour vérifier la feuille
- * et l'envoi d'email. Google demandera l'autorisation au premier lancement.
+ * À lancer une fois depuis l'éditeur Apps Script pour créer/vérifier les trois
+ * onglets et l'envoi d'email. Google demandera l'autorisation au premier lancement.
  */
 function testConfiguration() {
-  const sheet = getSheet()
-  Logger.log(
-    `Feuille connectée : ${sheet.getParent().getName()} / ${sheet.getName()}`,
-  )
+  const sheetNames = setupSheets()
+  const spreadsheetName = SpreadsheetApp.openById(
+    CONFIG.SPREADSHEET_ID,
+  ).getName()
+
+  Logger.log(`Classeur connecté : ${spreadsheetName}`)
+  Logger.log(`Onglets : ${sheetNames.join(", ")}`)
 
   MailApp.sendEmail({
     to: CONFIG.NOTIFY_EMAIL,
@@ -226,7 +300,8 @@ function testConfiguration() {
     body: [
       "La configuration Google Sheets + email fonctionne.",
       "",
-      `Feuille : ${sheet.getName()}`,
+      `Classeur : ${spreadsheetName}`,
+      `Onglets : ${sheetNames.join(", ")}`,
       `Référence de test : ${createReference("visiteur")}`,
     ].join("\n"),
   })
@@ -234,7 +309,17 @@ function testConfiguration() {
   Logger.log(`Email de test envoyé à ${CONFIG.NOTIFY_EMAIL}`)
 }
 
-function getSheet() {
+function setupSheets() {
+  return Object.keys(SHEET_CONFIGS).map((type) => getSheet(type).getName())
+}
+
+function getSheet(type) {
+  const config = SHEET_CONFIGS[type]
+
+  if (!config) {
+    throw new Error(`Type de demande inconnu : ${type}.`)
+  }
+
   if (
     !CONFIG.SPREADSHEET_ID ||
     CONFIG.SPREADSHEET_ID.indexOf("COLLEZ_ICI") === 0
@@ -245,28 +330,23 @@ function getSheet() {
   }
 
   const spreadsheet = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID)
-  let sheet = spreadsheet.getSheetByName(CONFIG.SHEET_NAME)
+  let sheet = spreadsheet.getSheetByName(config.name)
 
   if (!sheet) {
-    sheet = spreadsheet.insertSheet(CONFIG.SHEET_NAME)
+    sheet = spreadsheet.insertSheet(config.name)
   }
 
   if (sheet.getLastRow() === 0) {
-    sheet.appendRow(HEADERS)
+    sheet.appendRow(config.headers)
 
-    const headerRange = sheet.getRange(1, 1, 1, HEADERS.length)
+    const headerRange = sheet.getRange(1, 1, 1, config.headers.length)
     headerRange.setFontWeight("bold")
     headerRange.setBackground("#0C4D25")
     headerRange.setFontColor("#FFFFFF")
     sheet.setFrozenRows(1)
-    sheet.setColumnWidth(1, 140)
-    sheet.setColumnWidth(2, 165)
-    sheet.setColumnWidth(3, 140)
-    sheet.setColumnWidth(4, 190)
-    sheet.setColumnWidth(9, 220)
-    sheet.setColumnWidth(10, 150)
-    sheet.setColumnWidth(12, 280)
-    sheet.setColumnWidth(15, 400)
+    config.widths.forEach((width, index) => {
+      sheet.setColumnWidth(index + 1, width)
+    })
   }
 
   return sheet
