@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion"
-import { Check, ChevronDown, Loader2, X } from "lucide-react"
+import { Check, ChevronDown, Loader2, MessageCircle, X } from "lucide-react"
 import {
   consentement,
   registrationForms,
@@ -9,6 +9,15 @@ import {
 } from "../data/content"
 import { BrandLockup } from "./ui/Brand"
 import { lockBody, unlockBody } from "../lib/bodyLock"
+import {
+  buildLeadPayload,
+  buildWhatsAppUrl,
+  formatLeadMessage,
+  getLeadErrorMessage,
+  hasLeadsEndpoint,
+  leadsConfig,
+  submitLead,
+} from "../lib/leads"
 
 type Values = Record<string, string | boolean>
 type Errors = Record<string, string>
@@ -137,6 +146,25 @@ export function RegistrationModal({ type, onClose, onChange }: RegistrationModal
   const [errors, setErrors] = useState<Errors>({})
   const [status, setStatus] = useState<Status>("idle")
   const [reference, setReference] = useState("")
+  const [whatsappUrl, setWhatsappUrl] = useState("")
+  const [fallbackWhatsappUrl, setFallbackWhatsappUrl] = useState("")
+  const [submitError, setSubmitError] = useState("")
+  const [honeypot, setHoneypot] = useState("")
+
+  const submittingRef = useRef(false)
+  const activeSubmitRef = useRef(0)
+  const abortRef = useRef<AbortController | null>(null)
+  const pendingWhatsAppRef = useRef<Window | null>(null)
+  const submitErrorRef = useRef<HTMLDivElement>(null)
+
+  const cancelPendingSubmission = () => {
+    activeSubmitRef.current += 1
+    abortRef.current?.abort()
+    abortRef.current = null
+    pendingWhatsAppRef.current?.close()
+    pendingWhatsAppRef.current = null
+    submittingRef.current = false
+  }
 
   useEffect(() => {
     if (!open) return
@@ -145,6 +173,11 @@ export function RegistrationModal({ type, onClose, onChange }: RegistrationModal
     setErrors({})
     setStatus("idle")
     setReference("")
+    setWhatsappUrl("")
+    setFallbackWhatsappUrl("")
+    setSubmitError("")
+    setHoneypot("")
+    cancelPendingSubmission()
 
     const previousFocus = document.activeElement as HTMLElement | null
     const focusTimer = window.setTimeout(() => {
@@ -182,6 +215,7 @@ export function RegistrationModal({ type, onClose, onChange }: RegistrationModal
     window.addEventListener("keydown", onKeyDown)
 
     return () => {
+      cancelPendingSubmission()
       window.clearTimeout(focusTimer)
       window.removeEventListener("keydown", onKeyDown)
       unlockBody()
@@ -194,6 +228,8 @@ export function RegistrationModal({ type, onClose, onChange }: RegistrationModal
     if (errors[name]) {
       setErrors((current) => ({ ...current, [name]: "" }))
     }
+    if (submitError) setSubmitError("")
+    if (fallbackWhatsappUrl) setFallbackWhatsappUrl("")
   }
 
   const handleBlur = (name: string) => {
@@ -208,17 +244,27 @@ export function RegistrationModal({ type, onClose, onChange }: RegistrationModal
     if (errors.consentement) {
       setErrors((current) => ({ ...current, consentement: "" }))
     }
+    if (submitError) setSubmitError("")
+    if (fallbackWhatsappUrl) setFallbackWhatsappUrl("")
   }
 
   const handleTab = (nextType: RegistrationType) => {
+    cancelPendingSubmission()
     onChange(nextType)
     setErrors({})
     setStatus("idle")
     setReference("")
+    setWhatsappUrl("")
+    setFallbackWhatsappUrl("")
+    setSubmitError("")
+    setHoneypot("")
   }
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+
+    if (submittingRef.current) return
+
     const nextErrors = validate(config, values)
     setErrors(nextErrors)
 
@@ -231,11 +277,110 @@ export function RegistrationModal({ type, onClose, onChange }: RegistrationModal
       return
     }
 
+    const payload = buildLeadPayload({
+      type: currentType,
+      values,
+      honeypot,
+    })
+    const fallbackUrl = buildWhatsAppUrl(formatLeadMessage(payload))
+
+    if (payload.honeypot) {
+      setSubmitError(
+        "L’envoi n’a pas abouti. Contactez-nous sur WhatsApp pour finaliser votre demande.",
+      )
+      setFallbackWhatsappUrl(fallbackUrl)
+      window.setTimeout(() => submitErrorRef.current?.focus(), 0)
+      return
+    }
+
+    if (!hasLeadsEndpoint) {
+      setSubmitError(
+        "L’envoi automatique n’est pas encore activé. Contactez-nous sur WhatsApp pour finaliser votre demande.",
+      )
+      setFallbackWhatsappUrl(fallbackUrl)
+      window.setTimeout(() => submitErrorRef.current?.focus(), 0)
+      return
+    }
+
+    submittingRef.current = true
+    const submitId = activeSubmitRef.current + 1
+    activeSubmitRef.current = submitId
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
+
+    setSubmitError("")
+    setFallbackWhatsappUrl("")
     setStatus("sending")
-    await new Promise((resolve) => window.setTimeout(resolve, 900))
-    const suffix = Math.floor(1000 + Math.random() * 9000)
-    setReference(`DEMO-${currentType.slice(0, 3).toUpperCase()}-${suffix}`)
-    setStatus("success")
+
+    let whatsappWindow: Window | null = null
+    if (leadsConfig.whatsappNumber) {
+      whatsappWindow = window.open("", "_blank")
+      if (whatsappWindow) {
+        try {
+          whatsappWindow.opener = null
+        } catch {
+          // Certains navigateurs ne permettent pas de couper opener ici.
+        }
+
+        try {
+          whatsappWindow.document.title = "WhatsApp — BPNE 2027"
+          whatsappWindow.document.body.innerHTML =
+            '<p style="font-family:system-ui,sans-serif;padding:2rem;color:#010c06">Redirection vers WhatsApp…</p>'
+        } catch {
+          // Le navigateur peut restreindre l’accès au document de l’onglet ouvert.
+        }
+      }
+    }
+    pendingWhatsAppRef.current = whatsappWindow
+
+    try {
+      const result = await submitLead(payload, controller.signal)
+
+      if (submitId !== activeSubmitRef.current) {
+        whatsappWindow?.close()
+        return
+      }
+
+      pendingWhatsAppRef.current = null
+      const finalWhatsappUrl = buildWhatsAppUrl(
+        formatLeadMessage(payload, result.reference),
+      )
+
+      setReference(result.reference)
+      setWhatsappUrl(finalWhatsappUrl)
+      setStatus("success")
+
+      if (whatsappWindow && !whatsappWindow.closed && finalWhatsappUrl) {
+        try {
+          whatsappWindow.location.replace(finalWhatsappUrl)
+        } catch {
+          whatsappWindow.close()
+        }
+      }
+    } catch (error) {
+      if (submitId !== activeSubmitRef.current) {
+        whatsappWindow?.close()
+        return
+      }
+
+      whatsappWindow?.close()
+      pendingWhatsAppRef.current = null
+      setSubmitError(getLeadErrorMessage(error))
+      setFallbackWhatsappUrl(fallbackUrl)
+      setStatus("idle")
+
+      if (import.meta.env.DEV) {
+        console.error("Échec de l’envoi de la demande", error)
+      }
+
+      window.setTimeout(() => submitErrorRef.current?.focus(), 0)
+    } finally {
+      if (submitId === activeSubmitRef.current) {
+        submittingRef.current = false
+        abortRef.current = null
+      }
+    }
   }
 
   const displayName = String(
@@ -350,18 +495,41 @@ export function RegistrationModal({ type, onClose, onChange }: RegistrationModal
                     L’équipe d’organisation vous recontacte rapidement.
                   </p>
                   <p className="mt-4 text-[15.5px] leading-relaxed text-nuit/70">
-                    Merci{displayName ? `, ${displayName}` : ""}. Un email de confirmation
-                    serait envoyé à <strong className="text-nuit">{String(values.email ?? "")}</strong>.
+                    Merci{displayName ? `, ${displayName}` : ""}. Votre demande a bien été
+                    enregistrée.
                   </p>
                   <p className="mt-3 text-[13px] text-nuit/50">
                     Référence : <span className="tabular-nums">{reference}</span>
                   </p>
-                  <p className="mt-8 border-l-2 border-or bg-ivoire px-4 py-3 text-[13px] leading-relaxed text-nuit/65">
-                    Mode démonstration : aucune donnée n’a été envoyée ni enregistrée.
-                  </p>
-                  <button type="button" onClick={onClose} className="btn btn-green mt-10 w-full sm:w-auto">
-                    Revenir au site
-                  </button>
+                  {whatsappUrl && (
+                    <p className="mt-6 border-l-2 border-or bg-ivoire px-4 py-3 text-[13px] leading-relaxed text-nuit/65">
+                      Le message WhatsApp est prérempli. Si l’onglet ne s’est pas ouvert,
+                      utilisez le bouton ci-dessous, puis appuyez sur « Envoyer » dans
+                      WhatsApp.
+                    </p>
+                  )}
+                  <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+                    {whatsappUrl && (
+                      <a
+                        href={whatsappUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-green w-full sm:w-auto"
+                      >
+                        <MessageCircle size={16} strokeWidth={1.8} aria-hidden="true" />
+                        Continuer sur WhatsApp
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className={`btn w-full sm:w-auto ${
+                        whatsappUrl ? "btn-outline-dark" : "btn-green"
+                      }`}
+                    >
+                      Revenir au site
+                    </button>
+                  </div>
                 </motion.div>
               ) : (
                 <form noValidate onSubmit={handleSubmit}>
@@ -376,8 +544,32 @@ export function RegistrationModal({ type, onClose, onChange }: RegistrationModal
                   </p>
 
                   <p className="mt-5 border-l-2 border-or bg-ivoire px-4 py-2.5 text-[12.5px] leading-relaxed text-nuit/65">
-                    Formulaire de démonstration : aucune donnée n’est transmise.
+                    {hasLeadsEndpoint
+                      ? "Votre demande est enregistrée et l’équipe est notifiée. WhatsApp s’ouvre ensuite avec un message prérempli."
+                      : "L’envoi automatique est en cours d’activation. En attendant, vous pouvez nous contacter directement sur WhatsApp."}
                   </p>
+
+                  {submitError && (
+                    <div
+                      ref={submitErrorRef}
+                      role="alert"
+                      tabIndex={-1}
+                      className="mt-6 border-l-2 border-danger bg-danger/[0.06] px-4 py-3 text-[14px] leading-relaxed text-danger"
+                    >
+                      <p>{submitError}</p>
+                      {fallbackWhatsappUrl && (
+                        <a
+                          href={fallbackWhatsappUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="mt-2 inline-flex items-center gap-1.5 font-semibold underline underline-offset-4"
+                        >
+                          <MessageCircle size={14} strokeWidth={1.8} aria-hidden="true" />
+                          Continuer sur WhatsApp
+                        </a>
+                      )}
+                    </div>
+                  )}
 
                   {errorCount > 0 && (
                     <div
@@ -427,6 +619,22 @@ export function RegistrationModal({ type, onClose, onChange }: RegistrationModal
                         </p>
                       )}
                     </div>
+                  </div>
+
+                  <div
+                    className="absolute -left-[9999px] h-px w-px overflow-hidden"
+                    aria-hidden="true"
+                  >
+                    <label htmlFor="f-site-web">Site web</label>
+                    <input
+                      id="f-site-web"
+                      name="site_web"
+                      type="text"
+                      tabIndex={-1}
+                      autoComplete="off"
+                      value={honeypot}
+                      onChange={(event) => setHoneypot(event.target.value)}
+                    />
                   </div>
 
                   <button

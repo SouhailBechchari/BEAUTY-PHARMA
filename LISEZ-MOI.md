@@ -112,3 +112,10 @@ La maquette embarque tout en base64 pour être ouvrable sans serveur. En product
 fichiers séparément : polices en woff2 avec `font-display: swap`, photographies en WebP ou AVIF avec
 `loading="lazy"` et des tailles responsives. La page doit rester sous deux secondes de premier
 affichage sur une connexion mobile marocaine.
+
+## Formulaire et intégrations
+
+Le formulaire enregistre les demandes dans une Google Sheet, envoie une notification email à
+l’organisation, puis ouvre WhatsApp avec un message prérempli. La procédure de configuration du
+Google Apps Script et des variables d’environnement est décrite dans `INTEGRATIONS.md`.
+
